@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>OBJECT MART | Self-Checkout</title>
+    <!-- Supabase Library -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root {
+            --bg-color: #000000;
+            --ui-border: #ffffff;
+            --text-color: #ffffff;
+            --accent-glow: rgba(255, 255, 255, 0.1);
+            --font-main: 'Courier New', Courier, monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        body {
+            margin: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: var(--font-main);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100dvh;
+            padding: 20px;
+            overflow-x: hidden;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 40px;
+            text-transform: uppercase;
+        }
+
+        header h1 {
+            font-size: 2.5rem;
+            margin: 0;
+            letter-spacing: 8px;
+            font-weight: 900;
+        }
+
+        header p {
+            font-size: 0.9rem;
+            letter-spacing: 2px;
+            margin-top: 10px;
+            opacity: 0.8;
+        }
+
+        .main-layout {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 40px;
+            width: 100%;
+            max-width: 1200px;
+        }
+
+        @media (min-width: 992px) {
+            .main-layout {
+                grid-template-columns: 1fr 400px;
+            }
+        }
+
+        .scanner-container {
+            border: 2px solid var(--ui-border);
+            padding: 20px;
+            position: relative;
+        }
+
+        .scanner-header {
+            border-bottom: 1px dashed var(--ui-border);
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.8rem;
+        }
+
+        .inventory-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+            gap: 10px;
+        }
+
+        .item-box {
+            border: 1px solid var(--ui-border);
+            aspect-ratio: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            padding: 10px;
+            transition: all 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .item-box:hover {
+            background: var(--accent-glow);
+            transform: translateY(-2px);
+        }
+
+        .item-box:active {
+            background: #fff;
+            color: #000;
+            transform: scale(0.95);
+        }
+
+        .item-box.scanned::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: white;
+            animation: flash 0.3s ease-out;
+            pointer-events: none;
+            opacity: 0;
+        }
+
+        @keyframes flash {
+            0% { opacity: 0.8; }
+            100% { opacity: 0; }
+        }
+
+        .item-icon {
+            width: 32px;
+            height: 32px;
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .pixel-art {
+            width: 24px;
+            height: 24px;
+            image-rendering: pixelated;
+            fill: currentColor;
+        }
+
+        .item-label {
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            line-height: 1.2;
+        }
+
+        .printer-container {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .printer-status {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            padding: 0 5px;
+        }
+
+        .printer-slot {
+            background: #111;
+            height: 10px;
+            width: 100%;
+            border: 2px solid #333;
+            border-radius: 5px;
+            margin-bottom: -5px;
+            position: relative;
+            z-index: 10;
+        }
+
+        .receipt-wrapper {
+            position: relative;
+            background: #fff;
+            padding-bottom: 10px;
+            overflow: hidden;
+            max-height: 0;
+            transition: max-height 0.5s ease-out;
+        }
+
+        .receipt-wrapper.visible {
+            max-height: 2000px;
+        }
+
+        .receipt {
+            background: #fff;
+            color: #000;
+            padding: 30px 20px 10px;
+            min-height: 500px;
+            position: relative;
+            box-shadow: 0 0 20px rgba(255,255,255,0.1);
+        }
+
+        .receipt-wrapper::after {
+            content: "";
+            position: absolute;
+            bottom: -10px;
+            left: 0;
+            width: 100%;
+            height: 10px;
+            background: linear-gradient(-45deg, transparent 5px, #fff 5px), linear-gradient(45deg, transparent 5px, #fff 5px);
+            background-size: 10px 10px;
+        }
+
+        @keyframes printOut {
+            0% { max-height: 0; transform: translateY(-100%); }
+            100% { max-height: 2000px; transform: translateY(0); }
+        }
+
+        .printing-animation {
+            animation: printOut 2s steps(60) forwards;
+        }
+
+        .receipt-header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .receipt-header h2 {
+            margin: 0;
+            font-size: 1.4rem;
+            letter-spacing: 2px;
+        }
+
+        .receipt-info {
+            font-size: 0.75rem;
+            text-align: center;
+            margin-bottom: 15px;
+            border-bottom: 2px solid #000;
+            padding-bottom: 10px;
+        }
+
+        .receipt-table {
+            width: 100%;
+            font-size: 0.8rem;
+            border-collapse: collapse;
+        }
+
+        .receipt-table th {
+            text-align: left;
+            border-bottom: 1px solid #000;
+            padding-bottom: 5px;
+        }
+
+        .receipt-table td {
+            padding: 5px 0;
+        }
+
+        .receipt-row {
+            animation: slideIn 0.3s ease-out;
+        }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateX(20px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+
+        .receipt-item-line {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.7rem;
+        }
+
+        .receipt-icon {
+            width: 16px;
+            height: 16px;
+            image-rendering: pixelated;
+        }
+
+        .qty-controls {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .qty-btn {
+            border: 1px solid #000;
+            background: none;
+            cursor: pointer;
+            width: 18px;
+            height: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+        }
+
+        .total-section {
+            margin-top: 20px;
+            border-top: 2px solid #000;
+            padding-top: 10px;
+        }
+
+        .total-row {
+            display: flex;
+            justify-content: space-between;
+            font-weight: bold;
+            font-size: 1rem;
+        }
+
+        .barcode {
+            margin: 30px 0 15px;
+            height: 50px;
+            background: repeating-linear-gradient(90deg, #000, #000 2px, transparent 2px, transparent 4px);
+            width: 100%;
+        }
+
+        .barcode-text {
+            text-align: center;
+            font-size: 0.7rem;
+            letter-spacing: 4px;
+        }
+
+        .receipt-footer {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 0.7rem;
+            font-weight: bold;
+        }
+
+        .print-btn {
+            width: 100%;
+            background: #fff;
+            color: #000;
+            border: none;
+            padding: 15px;
+            font-family: var(--font-main);
+            font-weight: bold;
+            text-transform: uppercase;
+            cursor: pointer;
+            letter-spacing: 2px;
+        }
+
+        .print-btn:disabled {
+            background: #333;
+            color: #666;
+        }
+
+        .empty-msg {
+            text-align: center;
+            opacity: 0.5;
+            margin-top: 50px;
+            font-size: 0.8rem;
+        }
+
+        .printing-shake {
+            animation: shake 0.1s infinite;
+        }
+
+        @keyframes shake {
+            0% { transform: translate(1px, 0); }
+            50% { transform: translate(-1px, 0); }
+            100% { transform: translate(1px, 0); }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>Object Mart</h1>
+    <p>Self Checkout &middot; SYSTEM v.8.3 (Stable Sync)</p>
+</header>
+
+<div class="main-layout">
+    <section class="scanner-container">
+        <div class="scanner-header">
+            <span id="shift-label">LOADING SHIFT...</span>
+            <span id="real-time">00:00:00</span>
+        </div>
+        <div class="inventory-grid" id="inventory"></div>
+    </section>
+
+    <aside class="printer-container">
+        <div class="printer-status">
+            <span>&#9632; Receipt Printer</span>
+            <span id="ready-status">READY</span>
+        </div>
+        <div class="printer-slot"></div>
+        <div class="receipt-wrapper visible" id="receipt-wrapper">
+            <div class="receipt" id="receipt">
+                <div class="receipt-header"><h2>OBJECT MART</h2></div>
+                <div class="receipt-info">DESK BRANCH &middot; STORE #0042<br><span id="current-date"></span></div>
+                <div id="receipt-content"><div class="empty-msg">SCAN OBJECTS TO BEGIN</div></div>
+                <div id="receipt-summary" style="display: none;">
+                    <div class="total-section"><div class="total-row"><span>TOTAL</span><span id="total-price">$0.00</span></div></div>
+                    <div class="barcode"></div><div class="barcode-text">8727 8412 4518</div>
+                    <div class="receipt-footer">*** THANK YOU ***</div>
+                </div>
+            </div>
+        </div>
+        <button class="print-btn" id="print-action" disabled>Print Receipt</button>
+    </aside>
+</div>
+
+<script>
+    const SUPABASE_URL = "https://tcmpocajmelmuuasflek.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_HKqESZ8oAqXhyMKR4P8xMw_GhXdBl5S";
+    
+    let supabase;
+    
+    // Define icons object
+    const icons = {
+        clock: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M6 0h4v1H6V0zm5 1h1v1h-1V1zM5 1h1v1H5V1zM3 3h1v1H3V3zm10 0h1v1h-1V3zM1 5h1v1H1V5zm14 0h1v1h-1V5zM0 6h1v4H0V6zm15 0h1v4h-1V6zM1 10h1v1H1v-1zm14 0h1v1h-1v-1zM3 12h1v1H3v-1zm10 0h1v1h-1v-1zM5 14h1v1H5v-1zm10 0h1v1h-1v-1zM6 15h4v1H6v-1zM7 4h2v5H7V4zm2 5h3v2H9V9z"/></svg>`,
+        lamp: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M6 0h4v1H6V0zM4 1h8v1H4V1zm-1 1h10v6H3V2zm2 7h6v1H5V9zm-1 1h8v1H4v-1zm3 1h2v4H7v-4zm-2 4h6v1H5v-1z"/></svg>`,
+        cutlery: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M2 0h1v10H2V0zm2 0h1v10H4V0zm2 0h1v10H6V0zm5 0h2v10h-2V0zm-1 11h4v4h-4v-4zM3 11h2v5H3v-5z"/></svg>`,
+        clothes: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M4 1h8v2h2v12H2V3h2V1zm2 2v2h4V3H6z"/></svg>`,
+        brush: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M2 2h12v4H2V2zm0 5h12v1H2V7zm0 2h12v1H2V9zm0 2h12v1H2V11zm4 2h4v3H6v-3z"/></svg>`,
+        door: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M2 0h12v16H2V0zm9 8h1v1h-1V8z"/></svg>`,
+        chair: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M4 0h1v8h6V0h1v16h-1v-6H5v6H4V0z"/></svg>`,
+        bed: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M0 8h16v6H0V8zm2-4h4v4H2V4z"/></svg>`,
+        curtains: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M0 0h16v2H0V0zm2 2h2v14H2V2zm10 0h2v14h-2V2z"/></svg>`,
+        toothbrush: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M12 1h3v2h-3V1zm-1 2h1v1h-1V3zm-9 1h9v1H2V4zm0 1h1v10H2V5z"/></svg>`,
+        kettle: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M5 2h6v2H5V2zM3 4h10v1H3V4zm-1 1h12v10H2V5zm12 2h2v4h-2V7z"/></svg>`,
+        toaster: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M2 4h12v10H2V4zm1 1h10v8H3V5zm1 1h2v2H4V6zm8 0h2v2h-2V6z"/></svg>`,
+        hob: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M2 2h12v12H2V2zm2 2h3v3H4V4zm6 0h3v3h-3V4zm0 6h3v3h-3v-3zm-6 0h3v3H4v-3z"/></svg>`,
+        coffee: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M2 3h10v8H2V3zm10 1h2v1h1v3h-1v1h-2V4zm-1 8H3v1h8v-1z"/></svg>`,
+        tap: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M4 2h8v2H4V2zm6 2h2v4h-2V4zM2 8h12v2H2V8z"/></svg>`,
+        shower: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M6 1h4v1H6V1zm-2 2h8v2H4V3zM3 6h1v1H3V6zm3 0h1v1H6V6zm3 0h1v1H9V6zm3 0h1v1h-1V6z"/></svg>`,
+        car: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M3 5h10v4H3V5zM1 9h14v5H1V9zm2 5h2v2H3v-2zm8 0h2v2h-2v-2z"/></svg>`,
+        keys: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M4 1h4v1H4V1zm-1 1h6v4H3V2zm4 4h6v2h-1v1h-1V9H8V7z"/></svg>`,
+        phone: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M4 0h8v16H4V0zm1 1v12h6V1H5zm2 13h2v1H7v-1z"/></svg>`,
+        laptop: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M2 2h12v9H2V2zm-2 10h16v2H0v-2z"/></svg>`,
+        microwave: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M1 3h14v10H1V3zm11 2h2v6h-2V5zM3 5h7v6H3V5z"/></svg>`,
+        smarthome: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M8 1L1 7v8h14V7L8 1zm0 5a2 2 0 110 4 2 2 0 010-4z"/></svg>`,
+        grooming: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M6 1h4v12H6V1zm1 14h2v1H7v-1z"/></svg>`,
+        cable: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M2 7h12v2H2V7zm2-2h1v2H4V5zm7 0h1v2h-1V5z"/></svg>`,
+        plug: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M5 2h2v4H5V2zm4 0h2v4H9V2zm-5 4h8v6H4V6zm3 6h2v4H7v-4z"/></svg>`,
+        headphones: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M3 6h10v1H3V6zM2 7h1v6H2V7zm11 0h1v6h-1V7zM1 10h2v3H1v-3zm12 0h2v3h-2v-3z"/></svg>`,
+        wallet: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M1 3h14v10H1V3zm10 4h3v2h-3V7z"/></svg>`,
+        tv: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M1 2h14v10H1V2zm4 11h6v1H5v-1z"/></svg>`,
+        speaker: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M4 1h8v14H4V1zm4 2a2 2 0 100 4 2 2 0 000-4zm0 6a3 3 0 100 6 3 3 0 000-6z"/></svg>`,
+        soap: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M2 4h12v8H2V4zm2 2h8v4H4V6z"/></svg>`,
+        heating: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M1 4h2v8H1V4zm4 0h2v8H5V4zm4 0h2v8H9V4zm4 0h2v8h-2V4z"/></svg>`,
+        window: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M1 1h14v14H1V1zm1 1v5h5V2H2zm7 0v5h5V2H9zM2 9v5h5V9H2zm7 0v5h5V9H9z"/></svg>`,
+        lock: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M5 5V3a3 3 0 016 0v2h1v9H4V5h1zm2 0h2V3a1 1 0 00-2 0v2z"/></svg>`,
+        book: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M3 1h10v14H3V1zm1 1v12h8V2H4z"/></svg>`,
+        pen: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M12 1h2v2h-2V1zm-2 2h2v2h-2V3zM2 11h2v3H2v-3zM4 9h2v2H4V9z"/></svg>`,
+        printer: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M4 1h8v3H4V1zm-2 3h12v8H2V4zm2 9h8v2H4v-2z"/></svg>`,
+        cashier: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M2 2h12v4H2V2zm0 5h12v8H2V7zm2 2h2v2H4V9zm4 0h2v2H8V9z"/></svg>`,
+        plants: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M8 2L5 6h6L8 2zM4 10h8v4H4v-4zm4-4v4"/></svg>`,
+        generic: `<svg viewBox="0 0 16 16" class="pixel-art"><path d="M2 2h12v12H2V2zm1 1v10h10V3H3z"/></svg>`
+    };
+
+    const MasterInventory = [
+        { id: 'clock', icon: icons.clock, label: 'Clock', price: 12.00, shifts: ['morning'] },
+        { id: 'lamp', icon: icons.lamp, label: 'Lamp', price: 25.00, shifts: ['morning'] },
+        { id: 'cutlery', icon: icons.cutlery, label: 'Cutlery', price: 5.50, shifts: ['morning', 'afternoon'] },
+        { id: 'clothes', icon: icons.clothes, label: 'Clothes', price: 45.00, shifts: ['morning'] },
+        { id: 'hairbrush', icon: icons.brush, label: 'Hairbrush', price: 8.99, shifts: ['morning'] },
+        { id: 'door', icon: icons.door, label: 'Door', price: 150.00, shifts: ['morning', 'afternoon', 'evening'] },
+        { id: 'chair', icon: icons.chair, label: 'Chair', price: 80.00, shifts: ['morning'] },
+        { id: 'bed', icon: icons.bed, label: 'Bed', price: 450.00, shifts: ['morning'] },
+        { id: 'curtains', icon: icons.curtains, label: 'Curtains', price: 35.00, shifts: ['morning'] },
+        { id: 'toothbrush', icon: icons.toothbrush, label: 'Toothbrush', price: 3.50, shifts: ['morning'] },
+        { id: 'kettle', icon: icons.kettle, label: 'Kettle', price: 29.00, shifts: ['morning'] },
+        { id: 'toaster', icon: icons.toaster, label: 'Toaster', price: 22.00, shifts: ['morning'] },
+        { id: 'hob', icon: icons.hob, label: 'Hob', price: 120.00, shifts: ['morning'] },
+        { id: 'coffeemachine', icon: icons.coffee, label: 'Coffee Machine', price: 89.00, shifts: ['morning'] },
+        { id: 'tap', icon: icons.tap, label: 'Tap', price: 40.00, shifts: ['morning'] },
+        { id: 'shower', icon: icons.shower, label: 'Shower', price: 200.00, shifts: ['morning'] },
+        { id: 'car', icon: icons.car, label: 'Car', price: 15000.00, shifts: ['morning'] },
+        { id: 'keys', icon: icons.keys, label: 'Keys', price: 15.00, shifts: ['morning'] },
+        { id: 'phone', icon: icons.phone, label: 'Phone', price: 699.00, shifts: ['morning', 'afternoon', 'evening'] },
+        { id: 'laptop', icon: icons.laptop, label: 'Laptop', price: 999.00, shifts: ['morning', 'afternoon', 'evening'] },
+        { id: 'microwave', icon: icons.microwave, label: 'Microwave', price: 75.00, shifts: ['morning'] },
+        { id: 'smarthome', icon: icons.smarthome, label: 'Smart Home', price: 49.00, shifts: ['morning'] },
+        { id: 'grooming', icon: icons.grooming, label: 'Grooming', price: 18.00, shifts: ['morning'] },
+        { id: 'cable', icon: icons.cable, label: 'Charging Cable', price: 12.00, shifts: ['morning', 'afternoon'] },
+        { id: 'plug', icon: icons.plug, label: 'Plug', price: 7.00, shifts: ['morning'] },
+        { id: 'headphones', icon: icons.headphones, label: 'Headphones', price: 120.00, shifts: ['morning', 'afternoon', 'evening'] },
+        { id: 'wallet', icon: icons.wallet, label: 'Wallet', price: 30.00, shifts: ['morning', 'afternoon', 'evening'] },
+        { id: 'tv', icon: icons.tv, label: 'TV', price: 400.00, shifts: ['morning'] },
+        { id: 'speaker', icon: icons.speaker, label: 'Speaker', price: 60.00, shifts: ['morning', 'afternoon', 'evening'] },
+        { id: 'soap', icon: icons.soap, label: 'Soap', price: 2.50, shifts: ['morning'] },
+        { id: 'heating', icon: icons.heating, label: 'Central Heating', price: 1500.00, shifts: ['morning'] },
+        { id: 'window', icon: icons.window, label: 'Window', price: 90.00, shifts: ['morning'] },
+        { id: 'lock', icon: icons.lock, label: 'Lock', price: 25.00, shifts: ['morning'] },
+        { id: 'book', icon: icons.book, label: 'Book', price: 15.00, shifts: ['morning', 'afternoon'] },
+        { id: 'pen', icon: icons.pen, label: 'Pen', price: 1.50, shifts: ['afternoon'] },
+        { id: 'printer', icon: icons.printer, label: 'Printer', price: 140.00, shifts: ['afternoon'] },
+        { id: 'cashier', icon: icons.cashier, label: 'Cashier', price: 0.00, shifts: ['afternoon'] },
+        { id: 'plants', icon: icons.plants, label: 'Plants', price: 12.50, shifts: ['afternoon'] },
+        { id: 'entertainment', icon: icons.generic, label: 'Device', price: 10.00, shifts: ['evening'] }
+    ];
+
+    let cart = {};
+    let currentShift = '';
+
+    function getShift(hour) {
+        if (hour >= 7 && hour < 12) return 'morning';
+        if (hour >= 12 && hour < 17) return 'afternoon';
+        return 'evening';
+    }
+
+    function updateSystem() {
+        try {
+            const now = new Date();
+            const hour = now.getHours();
+            const shift = getShift(hour);
+            
+            document.getElementById('real-time').textContent = now.toTimeString().split(' ')[0];
+            
+            if (shift !== currentShift) {
+                currentShift = shift;
+                document.getElementById('shift-label').textContent = `${shift.toUpperCase()} SHIFT (7-12 / 12-5 / 5+)`;
+                renderInventory(shift);
+            }
+        } catch (e) {
+            console.error("System update error", e);
+        }
+    }
+
+    function renderInventory(shift) {
+        const grid = document.getElementById('inventory');
+        grid.innerHTML = '';
+        const filtered = MasterInventory.filter(item => item.shifts.includes(shift));
+        filtered.forEach(item => {
+            const el = document.createElement('div');
+            el.className = 'item-box';
+            el.innerHTML = `<div class="item-icon">${item.icon}</div><div class="item-label">${item.label}</div><div style="font-size: 0.5rem; opacity: 0.6;">$${item.price.toFixed(2)}</div>`;
+            el.onclick = () => {
+                el.classList.remove('scanned');
+                void el.offsetWidth;
+                el.classList.add('scanned');
+                addToCart(item);
+            };
+            grid.appendChild(el);
+        });
+    }
+
+    function addToCart(item) {
+        if (cart[item.id]) { cart[item.id].qty++; } 
+        else { cart[item.id] = { id: item.id, label: item.label, price: item.price, icon: item.icon, qty: 1 }; }
+        renderReceipt();
+    }
+
+    function changeQty(id, delta) {
+        if (cart[id]) {
+            cart[id].qty += delta;
+            if (cart[id].qty <= 0) delete cart[id];
+            renderReceipt();
+        }
+    }
+
+    function renderReceipt() {
+        const content = document.getElementById('receipt-content');
+        const summary = document.getElementById('receipt-summary');
+        const printBtn = document.getElementById('print-action');
+        const totalEl = document.getElementById('total-price');
+        const keys = Object.keys(cart);
+        
+        if (keys.length === 0) {
+            content.innerHTML = '<div class="empty-msg">SCAN OBJECTS TO BEGIN</div>';
+            summary.style.display = 'none';
+            printBtn.disabled = true;
+            return;
+        }
+
+        let html = '<table class="receipt-table"><thead><tr><th>ITEM</th><th style="text-align:right">PRICE</th><th style="text-align:right">QTY</th></tr></thead><tbody>';
+        let total = 0;
+        keys.forEach(id => {
+            const item = cart[id];
+            total += item.price * item.qty;
+            html += `<tr class="receipt-row"><td><div class="receipt-item-line"><span class="receipt-icon">${item.icon}</span><span>${item.label.toUpperCase()}</span></div></td><td style="text-align:right">$${(item.price * item.qty).toFixed(2)}</td><td style="text-align:right"><div class="qty-controls" style="justify-content:flex-end"><button class="qty-btn" onclick="changeQty('${id}',-1)">-</button><span>${item.qty}</span><button class="qty-btn" onclick="changeQty('${id}',1)">+</button></div></td></tr>`;
+        });
+        content.innerHTML = html + '</tbody></table>';
+        summary.style.display = 'block';
+        totalEl.textContent = `$${total.toFixed(2)}`;
+        printBtn.disabled = false;
+    }
+
+    async function syncTransaction(data) {
+        if (!supabase) return;
+        try {
+            const items = Object.values(data.items).map(i => ({ id: i.id, label: i.label, price: i.price, qty: i.qty }));
+            await supabase.from('transactions').insert([{ store_id: '0042', total_amount: data.total, items, timestamp: new Date().toISOString() }]);
+        } catch (e) { console.error("Sync error", e); }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+        try {
+            if (window.supabase) {
+                supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+            }
+        } catch (e) { console.error("Supabase init failed", e); }
+
+        document.getElementById('current-date').textContent = new Date().toLocaleString();
+        setInterval(updateSystem, 1000);
+        updateSystem();
+
+        document.getElementById('print-action').onclick = async () => {
+            const btn = document.getElementById('print-action');
+            const wrap = document.getElementById('receipt-wrapper');
+            const data = { items: {...cart}, total: parseFloat(document.getElementById('total-price').textContent.replace('$','')) };
+            
+            btn.disabled = true;
+            document.getElementById('ready-status').textContent = 'PRINTING...';
+            wrap.classList.remove('visible');
+            wrap.classList.add('printing-shake');
+            
+            syncTransaction(data);
+            
+            setTimeout(() => {
+                cart = {};
+                renderReceipt();
+                wrap.classList.add('printing-animation');
+                setTimeout(() => {
+                    document.getElementById('ready-status').textContent = 'READY';
+                    wrap.classList.remove('printing-shake', 'printing-animation');
+                    wrap.classList.add('visible');
+                }, 2000);
+            }, 300);
+        };
+    });
+</script>
+</body>
+</html>
